@@ -404,7 +404,7 @@
       <h2>Recaudo por equipo</h2>
       <div class="table-wrap" id="paymentTypes"></div>
     </section>
-    <aside class="card" style="margin-top:20px"><h2>Reglas aplicadas</h2><p>Los pagos se cruzan por ID CLIENTE con ID de la matriz. Los módulos 141 y 241 se clasifican como castigo; los demás, como vigente.</p><p>La tasa de comisión se determina por el cumplimiento global de cada cartera y la antigüedad judicial.</p></aside>
+    <aside class="card" style="margin-top:20px"><h2>Reglas aplicadas</h2><p>Los pagos en dólares se convierten a soles antes de calcular la comisión. Tipo de cambio fijo de S/ <span id="usdRate"></span> por US$ 1.</p><p>Los pagos se cruzan por ID CLIENTE con ID de la matriz. Los módulos 141 y 241 se clasifican como castigo; los demás, como vigente.</p><p>La tasa de comisión se determina por el cumplimiento global de cada cartera y la antigüedad judicial.</p></aside>
     <section class="card" style="margin-top:20px" id="studyProgressPanel" aria-live="polite">
       <div class="study-heading">
         <div>
@@ -485,6 +485,14 @@
     }
     function key(d){ return d ? `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}` : ''; }
     function get(row,...names){ for(const name of names){ const v=row[norm(name)]; if(v!==undefined)return v;} return ''; }
+    const usdRateMillis = 3473; // Milesimas de sol por dolar.
+    document.querySelector('#usdRate').textContent=(usdRateMillis/1000).toFixed(3);
+    function paymentInSoles(row){
+      const value=amount(get(row,'MONTO'));
+      if(!['DOLAR','DOLARES','USD','US$'].includes(norm(get(row,'MONEDA'))))return value;
+      const cents=Math.round(Math.abs(value)*100);
+      return Math.sign(value)*Math.round(cents*usdRateMillis/1000)/100;
+    }
     function amount(v){ return Number(String(v).replace(/,/g,'').replace(/[^0-9.-]/g,''))||0; }
     function percentage(v){ const text=String(v??''); const value=amount(text); return text.includes('%') ? value/100 : value; }
     async function source(url){ const r=await fetch(`${url}&_=${Date.now()}`); if(!r.ok)throw Error('No se pudo leer una hoja publicada.'); return csv(await r.text()); }
@@ -848,7 +856,7 @@
           const antiguedad=base?get(base,'ANTIGÜEDAD_JUDICIAL','ANTIGUEDAD JUDICIAL'):get(row,'ANTIGUEDAD');
           const cuota=get(row,'NRO DE CUOTA SI TUVIERA CONVENIO');
           const cartera=base?(modulo==='141'||modulo==='241'?'CASTIGO':'VIGENTE'):(paymentClass.includes('CASTIG')?'CASTIGO':'VIGENTE');
-          return {gestor:get(row,'GESTOR'),client:id(get(row,'ID CLIENTE')),operacion:get(row,'NRO OPERACION'),fecha:get(row,'FECHA'),monto:amount(get(row,'MONTO')),matched:!!base||hasPaymentClass,matrixMatch:!!base,cartera,antiguedad,route:cuota?'CUOTA REFINANCIADA/FRACCIONADA':norm(antiguedad).includes('MENOR')?'MENOR A 1 AÑO':'MAYOR A 1 AÑO',tasa:null,comision:0};
+          return {gestor:get(row,'GESTOR'),client:id(get(row,'ID CLIENTE')),operacion:get(row,'NRO OPERACION'),fecha:get(row,'FECHA'),monto:paymentInSoles(row),matched:!!base||hasPaymentClass,matrixMatch:!!base,cartera,antiguedad,route:cuota?'CUOTA REFINANCIADA/FRACCIONADA':norm(antiguedad).includes('MENOR')?'MENOR A 1 AÑO':'MAYOR A 1 AÑO',tasa:null,comision:0};
         });
         const forecastRows=activeCommitmentsForPeriod(period).map(row=>{
           const client=id(get(row,'IDDEUDOR'));
@@ -901,10 +909,10 @@
         const paymentDate=date(get(row,'FECHA'));
         if(!advisor||!paymentDate)return;
         if(paymentDate>=previousStart&&paymentDate<=previousEnd){
-          advisor.previous+=amount(get(row,'MONTO'));
+          advisor.previous+=paymentInSoles(row);
           advisor.previousPayments++;
         }else if(paymentDate>=currentStart&&paymentDate<=currentEnd){
-          advisor.current+=amount(get(row,'MONTO'));
+          advisor.current+=paymentInSoles(row);
           advisor.currentPayments++;
         }
       });

@@ -24,7 +24,7 @@
         const cartera = base ? ((modulo === '141' || modulo === '241') ? 'CASTIGO' : 'VIGENTE') : (paymentClass.includes('CASTIG') ? 'CASTIGO' : 'VIGENTE');
         const antiguedad = base ? get(base, 'ANTIGÜEDAD_JUDICIAL', 'ANTIGUEDAD JUDICIAL') : get(r, 'ANTIGUEDAD');
         const cuota = get(r, 'NRO DE CUOTA SI TUVIERA CONVENIO');
-        return { gestor:get(r,'GESTOR'), client:id(get(r,'ID CLIENTE')), monto:amount(get(r,'MONTO')), matched:!!base || classifiedInPayments, matrixMatch:!!base, cartera, antiguedad, route:cuota ? 'CUOTA REFINANCIADA/FRACCIONADA' : norm(antiguedad).includes('MENOR') ? 'MENOR A 1 AÑO' : 'MAYOR A 1 AÑO', tasa:null, comision:0 };
+        return { gestor:get(r,'GESTOR'), client:id(get(r,'ID CLIENTE')), monto:paymentInSoles(r), matched:!!base || classifiedInPayments, matrixMatch:!!base, cartera, antiguedad, route:cuota ? 'CUOTA REFINANCIADA/FRACCIONADA' : norm(antiguedad).includes('MENOR') ? 'MENOR A 1 AÑO' : 'MAYOR A 1 AÑO', tasa:null, comision:0 };
       });
       const groups = {};
       ['VIGENTE','CASTIGO'].forEach(type => groups[type] = { meta:metasMap.get(`${key(period)}|${type}`) || 0, total:0, compliance:0, commission:0, rateText:'' });
