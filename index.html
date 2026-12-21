@@ -388,10 +388,10 @@
     <section class="card" style="margin-bottom:20px">
       <h2>Proyección de compromisos</h2>
       <div class="upload">
-        <label>Cargar archivo CSV de compromisos<input id="commitmentsFile" type="file" accept=".csv,text/csv" /></label>
+        <label>Cargar gestiones (.xlsx) o compromisos (.csv)<input id="commitmentsFile" type="file" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
         <button id="clearCommitments" type="button">Quitar archivo</button>
       </div>
-      <p class="muted" id="commitmentStatus">Carga el CSV para agregar compromisos al recaudo proyectado del mes seleccionado.</p>
+      <p class="muted" id="commitmentStatus">En Gestiones se suman los compromisos con fecha desde hoy hasta fin de mes y monto positivo. Se acepta también el CSV anterior.</p>
       <p class="muted">La comisión proyectada estima la tasa usando el cumplimiento total previsto de cada cartera; pagos y compromisos se cruzan con la matriz por ID.</p>
     </section>
     <div id="message"></div>
@@ -465,6 +465,7 @@
       </section>
     </section>
   </main>
+  <script src="gestiones.js"></script>
   <script>
     const PAYMENTS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ_8rxBU1DfWqyQMTgDon2CISw65lbLV3cJy5GIwPmrLUlaztZ8t1yF5KQCXOj3AXkpWTH-m9PVNjkz/pub?gid=465128810&single=true&output=csv';
     const METAS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ_8rxBU1DfWqyQMTgDon2CISw65lbLV3cJy5GIwPmrLUlaztZ8t1yF5KQCXOj3AXkpWTH-m9PVNjkz/pub?gid=2079732674&single=true&output=csv';
@@ -551,22 +552,36 @@
       card.innerHTML=`<h2>Efectividad general</h2><div class="general-effectiveness-content"><div class="general-effectiveness-metric"><span>Meta total</span><strong>${meta?money.format(meta):'Pendiente'}</strong></div><div class="general-effectiveness-metric"><span>Recaudo total</span><strong>${money.format(collection)}</strong></div><div class="general-effectiveness-metric highlight"><span>Efectividad general</span><strong>${effectiveness===null?'—':pct.format(effectiveness)}</strong></div></div>`;
       return card;
     }
-    function activeCommitmentsForPeriod(period){if(key(period)!==key(new Date()))return [];return commitmentRecords.filter(row=>key(date(get(row,'FECHAPAGO')))==key(period)&&(!get(row,'ESTADOCOMPROMISO')||['VIGENTE','ACTIVO'].includes(norm(get(row,'ESTADOCOMPROMISO')))));}
+    let incompleteGestiones=0;
+    function activeCommitmentsForPeriod(period){
+      const today=limaDay();
+      if(key(period)!==today.slice(0,7))return [];
+      return commitmentRecords.filter(row=>row.due
+        ? row.due>=today&&row.due.slice(0,7)===key(period)
+        : key(date(get(row,'FECHAPAGO')))===key(period)&&(!get(row,'ESTADOCOMPROMISO')||['VIGENTE','ACTIVO'].includes(norm(get(row,'ESTADOCOMPROMISO')))));
+    }
     function updateCommitmentStatus(period, rows, forecastRows=[]){
       const status=document.querySelector('#commitmentStatus');
-      if(!commitmentFileName){status.textContent='Carga el CSV para agregar compromisos al recaudo proyectado del mes seleccionado.';return;}
-      if(key(period)!==key(new Date())){status.textContent=`${commitmentFileName}: los compromisos solo se aplican al mes actual (${monthFmt.format(new Date())}); no se incluyen en ${monthFmt.format(period)}.`;return;}
+      if(!commitmentFileName){status.textContent='En Gestiones se suman los compromisos con fecha desde hoy hasta fin de mes y monto positivo. Se acepta también el CSV anterior.';return;}
+      if(key(period)!==limaDay().slice(0,7)){status.textContent=`${commitmentFileName}: los compromisos solo se aplican al mes actual (${monthFmt.format(date(limaDay()))}); no se incluyen en ${monthFmt.format(period)}.`;return;}
       const total=rows.reduce((sum,row)=>sum+amount(get(row,'TOTALENSOLES','MONTOPAGADO')),0);
       const unmatched=forecastRows.filter(row=>!row.matrixMatch).length;
       const warning=unmatched?` ${unmatched} compromiso(s) no cruzan con la matriz: se incluyen en recaudo y efectividad, no en comisión proyectada.`:'';
       status.textContent=`${commitmentFileName}: ${rows.length} compromiso(s) vigente(s) para ${monthFmt.format(period)} por ${money.format(total)}.${warning}`;
+      if(incompleteGestiones)status.textContent+=` Se omitieron ${incompleteGestiones} registros con fecha, monto o moneda faltantes o inválidos.`;
     }
     async function loadCommitments(file){
       const bytes=await file.arrayBuffer();
-      let text;
-      try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{text=new TextDecoder('windows-1252').decode(bytes);}
-      const records=csvObjects(text,['IDDEUDOR','FECHAPAGO','TOTALENSOLES','GESTORGEST']);
-      if(!records.length)throw Error('El archivo no contiene filas de compromisos.');
+      let records,incomplete=0;
+      if(/\.xlsx$/i.test(file.name)){
+        ({records,incomplete}=await readGestiones(bytes));
+      }else{
+        let text;
+        try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{text=new TextDecoder('windows-1252').decode(bytes);}
+        records=csvObjects(text,['IDDEUDOR','FECHAPAGO','TOTALENSOLES','GESTORGEST']);
+        if(!records.length)throw Error('El archivo no contiene filas de compromisos.');
+      }
+      incompleteGestiones=incomplete;
       commitmentRecords=records;
       commitmentFileName=file.name;
       await load();
@@ -874,9 +889,12 @@
           const cartera=base?(modulo==='141'||modulo==='241'?'CASTIGO':'VIGENTE'):(paymentClass.includes('CASTIG')?'CASTIGO':'VIGENTE');
           return {gestor:get(row,'GESTOR'),client:id(get(row,'ID CLIENTE')),operacion:get(row,'NRO OPERACION'),fecha:get(row,'FECHA'),monto:paymentInSoles(row),matched:!!base||hasPaymentClass,matrixMatch:!!base,cartera,antiguedad,route:cuota?'CUOTA REFINANCIADA/FRACCIONADA':norm(antiguedad).includes('MENOR')?'MENOR A 1 AÑO':'MAYOR A 1 AÑO',tasa:null,comision:0};
         });
-        const forecastRows=activeCommitmentsForPeriod(period).map(row=>{
-          const client=id(get(row,'IDDEUDOR'));
-          const base=matrixMap.get(client);
+        const active=activeCommitmentsForPeriod(period);
+        const findBase=active.some(row=>row.due)?gestionesMatrix(matrix):null;
+        const forecastRows=active.map(row=>{
+          const original=id(get(row,'IDDEUDOR'));
+          const base=(row.due&&findBase(row))||matrixMap.get(original);
+          const client=base?id(get(base,'ID')):original;
           const modulo=get(base||{},'MODULO');
           const antiguedad=base?get(base,'ANTIGÜEDAD_JUDICIAL','ANTIGUEDAD JUDICIAL'):'';
           const cuota=get(row,'NROCUOTA');
@@ -1037,6 +1055,7 @@
       try{await loadCommitments(file);}catch(error){console.error(error);document.querySelector('#commitmentStatus').textContent=`No se pudo cargar el archivo: ${error.message}`;}
     });
     document.querySelector('#clearCommitments').addEventListener('click',()=>{
+      incompleteGestiones=0;
       commitmentRecords=[];
       commitmentFileName='';
       document.querySelector('#commitmentsFile').value='';
