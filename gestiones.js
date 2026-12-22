@@ -42,6 +42,11 @@ async function readGestiones(bytes){
   const doc=await part(path.startsWith('/')?path.slice(1):'xl/'+path);
   const epoch=/^(1|true)$/.test(book.querySelector('workbookPr')?.getAttribute('date1904'))?24107:25569;
   const columns=new Map(), records=[], seen=new Set();
+  const aliases={
+    'FECHA COMPROMISO':'GSTFECHACOMPROMISO','MONTO COMPROMISO':'MONTO',
+    'ASESOR':'GESTOR','ID DE CLIENTE':'IDDEUDOR','OPERACION O EXPEDIENTE':'IDDEUDA',
+    'CODIGO':'GSTCODIGO'
+  };
   let incomplete=0;
   for(const row of doc.querySelectorAll('sheetData > row')){
     const data={};
@@ -53,12 +58,16 @@ async function readGestiones(bytes){
       data[col]=String(value??'').trim();
     }
     if(!columns.size){
-      if(!Object.values(data).some(v=>norm(v)==='FECHA COMPROMISO'))continue;
+      if(!Object.values(data).some(v=>['FECHA COMPROMISO','GSTFECHACOMPROMISO'].includes(norm(v))))continue;
       for(const [col,title] of Object.entries(data))columns.set(norm(title),col);
-      if(!columns.has('MONTO COMPROMISO')||!columns.has('ASESOR'))throw Error('Falta Monto compromiso o Asesor.');
+      for(const [name,alias] of Object.entries(aliases)){
+        if(!columns.has(name)&&columns.has(alias))columns.set(name,columns.get(alias));
+      }
+      if(!columns.has('MONTO COMPROMISO')||!columns.has('ASESOR'))throw Error('Se requiere Monto compromiso o Monto y Asesor o Gestor.');
       continue;
     }
     const field=name=>data[columns.get(name)]||'';
+    if(columns.has('GSTCODIGO')&&norm(field('GSTCODIGO'))!=='COMPROMISO')continue;
     const rawDate=field('FECHA COMPROMISO'), rawAmount=field('MONTO COMPROMISO');
     if(!rawDate&&!rawAmount&&norm(field('CODIGO'))!=='COMPROMISO')continue;
     const state=norm(field('ESTADO COMPROMISO')||field('ESTADO DEL COMPROMISO'));
@@ -78,7 +87,7 @@ async function readGestiones(bytes){
       IDDEUDA:field('OPERACION O EXPEDIENTE'),GESTORGEST:field('ASESOR'),
       TOTALENSOLES:paymentInSoles({MONTO:number,MONEDA:usd?'USD':'PEN'}),NROCUOTA:field('NROCUOTA')});
   }
-  if(!columns.size)throw Error('Falta Fecha compromiso en Gestiones.');
+  if(!columns.size)throw Error('Falta Fecha compromiso o GstFechaCompromiso en Gestiones.');
   return {records,incomplete};
 }
 

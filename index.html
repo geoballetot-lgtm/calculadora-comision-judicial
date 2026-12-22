@@ -465,7 +465,7 @@
       </section>
     </section>
   </main>
-  <script src="gestiones.js"></script>
+  <script src="gestiones.js?v=20261222"></script>
   <script>
     const PAYMENTS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ_8rxBU1DfWqyQMTgDon2CISw65lbLV3cJy5GIwPmrLUlaztZ8t1yF5KQCXOj3AXkpWTH-m9PVNjkz/pub?gid=465128810&single=true&output=csv';
     const METAS = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQ_8rxBU1DfWqyQMTgDon2CISw65lbLV3cJy5GIwPmrLUlaztZ8t1yF5KQCXOj3AXkpWTH-m9PVNjkz/pub?gid=2079732674&single=true&output=csv';
@@ -893,7 +893,8 @@
         const findBase=active.some(row=>row.due)?gestionesMatrix(matrix):null;
         const forecastRows=active.map(row=>{
           const original=id(get(row,'IDDEUDOR'));
-          const base=(row.due&&findBase(row))||matrixMap.get(original);
+          const base=(row.due&&findBase(row))||matrixMap.get(original)
+            ||(row.due&&/^0\d+$/.test(original)&&matrixMap.get(original.replace(/^0+(?=\d)/,'')));
           const client=base?id(get(base,'ID')):original;
           const modulo=get(base||{},'MODULO');
           const antiguedad=base?get(base,'ANTIGÜEDAD_JUDICIAL','ANTIGUEDAD JUDICIAL'):'';
